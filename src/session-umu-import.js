@@ -52,14 +52,70 @@ export function previewSessionUMUImport(project,parsed,options={}){
  }
  const byGroup=new Map();for(const e of events){const key=e.kind+'|'+e.groupCode;if(!byGroup.has(key))byGroup.set(key,[]);byGroup.get(key).push(e)}
  for(const [key,es]of byGroup){const slots=new Set(es.map(e=>[e.date,e.start,normalizePlace(e.place)].join('|')));if(slots.size>1)conflicts.push({key,events:es,reason:'Разные дата, время или площадка одной группы: исключите лишние строки после сверки'})}
- const priorDifferences=[];for(const e of events){const g=project.groups.find(g=>groupCode(g.code)===e.groupCode);if(!g)continue;const prior=project.session?.events?.filter(old=>old.group===g.id&&old.kind===e.kind&&(old.date!==e.date||old.start!==e.start||normalizePlace(old.place)!==normalizePlace(e.place)))||[];if(prior.length){priorDifferences.push({group:g.code,incoming:{date:e.date,start:e.start,place:e.place},previous:prior.map(old=>({id:old.id,date:old.date,start:old.start,place:old.place}))});e.sourceConflict=true}}
+ // A group/type is one active event in this import. Conflicting alternatives are
+ // never admitted into the active schedule together. The original source rows,
+ // removed event and affected block snapshots survive in the private history.
+ const sourceSlot=e=>JSON.stringify([e.date,e.start,normalizePlace(e.place)]);
+ const savedChoices=Object.assign({},...history.map(i=>i.sourceChoices||{}));
+ const requested=options.sourceChoices||{},resolvedChoices={},priorDifferences=[],resolutions=[],keep=[],retire=new Set(),ignore=new Set();
+ const working=structuredClone(project),retained=[];
+ for(const [key,es] of byGroup){
+  const g=project.groups.find(g=>groupCode(g.code)===es[0].groupCode);
+  const old=project.session?.events?.filter(e=>e.group===g?.id&&e.kind===es[0].kind)||[];
+  const variants=new Map();
+  for(const [items,side] of [[old,'previous'],[es,'incoming']])for(const e of items){
+   const slot=sourceSlot(e);
+   if(!variants.has(slot))variants.set(slot,{slot,date:e.date,start:e.start,place:e.place,previous:[],incoming:[]});
+   variants.get(slot)[side].push(e);
+  }
+  if(!old.length||variants.size<=1){keep.push(...es);continue}
+  const signature=JSON.stringify([...new Set(es.map(sourceSlot))].sort());
+  const selectionKey=JSON.stringify([key,signature,[...variants.keys()].sort()]);
+  const earlier=savedChoices[key];
+  const saved=earlier?.signature===signature&&old.length===1&&sourceSlot(old[0])===earlier.slot?earlier.slot:'';
+  const chosen=Object.hasOwn(requested,selectionKey)?requested[selectionKey]:saved;
+  const selected=variants.get(chosen);
+  const info={key,selectionKey,group:g?.code||es[0].groupCode,kind:es[0].kind,variants:[...variants.values()],chosen:selected?chosen:''};
+  priorDifferences.push(info);
+  if(!selected){continue} // do not insert an unresolved alternative, even into the preview
+  resolvedChoices[selectionKey]=chosen;
+  const altered=old.filter(e=>sourceSlot(e)!==chosen);
+  const removed=altered.filter(e=>!selected.incoming.some(incoming=>incoming.date===e.date&&incoming.start===e.start));
+  const chosenPrevious=old.filter(e=>sourceSlot(e)===chosen);
+  // A selected old source is kept at its confirmed date/place. An incoming
+  // match is imported normally, retaining the existing ID and manual block.
+  if(selected.incoming.length)keep.push(...selected.incoming.map(e=>({...e,sourceConflict:false})));
+  else {chosenPrevious.forEach(e=>ignore.add(e.id));retained.push(...chosenPrevious.map(e=>({...e,groupCode:es[0].groupCode})));}
+  removed.forEach(e=>retire.add(e.id));
+  chosenPrevious.forEach(e=>{const target=working.session.events.find(row=>row.id===e.id);target.sourceConflict=false});
+  const rejected=es.filter(e=>sourceSlot(e)!==chosen);
+  if(altered.length||rejected.length&&saved!==chosen){
+   resolutions.push({key,kind:es[0].kind,group:g?.code||es[0].groupCode,chosen,signature,previous:structuredClone(old),rejected:structuredClone(rejected),retired:structuredClone(removed),blocks:structuredClone((project.session?.blocks||[]).filter(b=>b.eventIds.some(id=>altered.some(e=>e.id===id)))),splits:structuredClone((project.session?.splits||[]).filter(rule=>rule.parts.some(part=>part.eventIds.some(id=>altered.some(e=>e.id===id))))),merges:structuredClone((project.session?.merges||[]).filter(ids=>ids.some(id=>altered.some(e=>e.id===id))))});
+  }
+ }
+ if(working.session&&retire.size){
+  const s=working.session;
+  s.events=s.events.filter(e=>!retire.has(e.id));
+  s.blocks=s.blocks.flatMap(b=>{
+   const live=b.eventIds.filter(id=>!retire.has(id));
+   if(!live.length)return [];
+   if(live.length===b.eventIds.length)return [b];
+   return [{...b,eventIds:live,sourceChanged:!!(b.manual||b.locked||b.sourceChanged),sourceConflictsReviewed:false}];
+  });
+  s.merges=s.merges.map(ids=>ids.filter(id=>!retire.has(id))).filter(ids=>ids.length>1);
+  // Preserve surviving fences even if a source change removed their sibling.
+  s.splits=(s.splits||[]).map(rule=>({...rule,eventIds:(rule.eventIds||rule.parts.flatMap(part=>part.eventIds)).filter(id=>!retire.has(id)),parts:rule.parts.map(part=>({...part,eventIds:part.eventIds.filter(id=>!retire.has(id))})).filter(part=>part.eventIds.length)})).filter(rule=>rule.parts.length);
+ }
  const ignored=project.session?.events?.filter(old=>mappings[groupCode(project.groups.find(g=>g.id===old.group)?.code)]==='exclude'||parsed.events.some(e=>excluded.has(e.recordKey)&&e.kind===old.kind&&e.date===old.date&&e.start===old.start&&e.groupCode===groupCode(project.groups.find(g=>g.id===old.group)?.code))).map(e=>e.id)||[];
- const result=previewSessionImport(project,{...parsed,events},{...options,ignoreMissingEvents:ignored});
- Object.assign(result.project.session.imports.at(-1),{groupMappings:mappings,excludedRecords:[...excluded],unassignedApproved:approved});
- if(priorDifferences.length&&!options.acceptSourceChanges)result.errors.push('Подтвердите просмотр расхождений с текущим расписанием; оба источника будут сохранены для сверки');
+ const unresolvedPrior=priorDifferences.filter(d=>!d.chosen);
+ const result=previewSessionImport(working,{...parsed,events:keep},{...options,ignoreMissingEvents:[...ignored,...ignore]});
+ const committedChoices={};
+ for(const d of priorDifferences)if(d.chosen)committedChoices[d.key]={slot:d.chosen,signature:JSON.stringify([...new Set(byGroup.get(d.key).map(sourceSlot))].sort())};
+ Object.assign(result.project.session.imports.at(-1),{groupMappings:mappings,excludedRecords:[...excluded],unassignedApproved:approved,sourceChoices:committedChoices,sourceResolutions:resolutions});
+ if(unresolvedPrior.length)result.errors.push('Выберите один действующий вариант для каждого расхождения с текущим расписанием');
  result.errors.push(...conflicts.map(c=>c.reason+': '+c.events[0].groupCode));
  // Unknown groups/assignments require an explicit choice, before any project mutation.
  if(unresolvedGroups.length)result.errors.push('Сопоставьте, исключите или явно создайте неизвестные группы');if(missingAssignments.length)result.errors.push('Подтвердите импорт групп без исходных назначений либо исключите их');
- const target=new Set(events.map(e=>e.groupCode));const present=new Set(parsed.allGroups);
- return {...result,priorDifferences,resolvedMappings:mappings,resolvedUnassigned:approved,resolvedExcluded:[...excluded],umu:true,parsed,recognized:parsed.recognized,counts:parsed.counts,selectedCounts:{events:new Set(events.map(e=>[e.kind,e.groupCode,e.date,e.start].join('|'))).size,groups:target.size},unresolvedGroups:unique(unresolvedGroups),missingAssignments:unique(missingAssignments),literalUnknown:unique(literalUnknown),conflicts,withoutSubject:parsed.withoutSubject,absentProjectGroups:project.groups.filter(g=>!present.has(groupCode(g.code))).map(g=>g.code)};
+ const selectedEvents=[...keep,...retained];const target=new Set(selectedEvents.map(e=>e.groupCode));const present=new Set(parsed.allGroups);
+ return {...result,priorDifferences,resolvedChoices,resolutions,resolvedMappings:mappings,resolvedUnassigned:approved,resolvedExcluded:[...excluded],umu:true,parsed,recognized:parsed.recognized,counts:parsed.counts,selectedCounts:{events:new Set(selectedEvents.map(e=>[e.kind,e.groupCode,e.date,e.start].join('|'))).size,groups:target.size},unresolvedGroups:unique(unresolvedGroups),missingAssignments:unique(missingAssignments),literalUnknown:unique(literalUnknown),conflicts,withoutSubject:parsed.withoutSubject,absentProjectGroups:project.groups.filter(g=>!present.has(groupCode(g.code))).map(g=>g.code)};
 }
