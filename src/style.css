@@ -9,3 +9,38 @@
 .session-split legend { font-weight: 700; }
 .session-split label { display: block; margin-top: 8px; }
 .session-split input, .session-split select, .session-split textarea { width: 100%; }
+/* Session workspace only: stable wide grid, fixed overlays and mobile drawer. */
+.session-page { padding: 10px 16px; }
+.session-commandbar { padding: 0 0 8px; gap: 8px; }
+.session-commandbar h1 { font-size: 19px; margin: 0 auto 0 0; }
+.session-summary { margin: 0 0 8px; padding: 8px 10px; }
+.session-filters { gap: 6px; margin: 6px 0 10px; flex-wrap: wrap; }
+.session-filters input { width: 170px; }
+.session-filters select { max-width: 195px; }
+.session-main { grid-template-columns: minmax(0,1fr) 330px; }
+.session-main .session-grid { height: calc(100dvh - 270px); max-height: none; min-height: 300px; overflow: auto; overflow-anchor: none; }
+.session-grid thead th { top: 0; }
+.session-grid tbody th { position: sticky; left: 0; }
+.session-block-list { height: calc(100dvh - 270px); overflow: auto; align-content: start; }
+#session-details { max-height: calc(100dvh - 270px); overflow-anchor: none; }
+.session-detail-heading { display: flex; justify-content: space-between; gap: 8px; }
+.session-detail-heading button { padding: 1px 8px; }
+#session-details details { margin: 12px 0; }
+.session-selection-note { margin: 5px 0; color: #80600c; }
+.session-orphans { padding: 10px; border-top: 1px solid var(--line); }
+.session-orphans .session-event { max-width: 320px; display: inline-flex; }
+#session-overlay { width: min(950px,95vw); max-height: 90dvh; padding: 0; border: 1px solid var(--line); border-radius: 10px; color: inherit; background: #f8fafc; }
+#session-overlay::backdrop { background: #172c4866; }
+.session-dialog-top { display: flex; justify-content: flex-end; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.session-dialog-body { padding: 16px; max-height: 78dvh; overflow: auto; }
+.session-dialog-body .session-preview { max-height: none; overflow: visible; }
+@media(max-width:900px) {
+ .session-main { display: block; }
+ .session-main aside { display: none; }
+ .session-main aside.session-drawer-open { display: block; position: fixed; z-index: 20; right: 8px; top: 8px; width: min(390px,calc(100vw - 16px)); max-height: calc(100dvh - 16px); box-shadow: 0 8px 40px #172c4855; }
+ .session-main .session-grid, .session-block-list { height: 65dvh; }
+ .session-filters input { width: 145px; }
+ .session-commandbar { flex-wrap: wrap; }
+}
+@media(min-width:901px) { .session-detail-heading button { display: none; } }
+.session-event.selected { outline: 2px solid var(--teal); outline-offset: 1px; }
