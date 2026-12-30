@@ -44,3 +44,14 @@
 }
 @media(min-width:901px) { .session-detail-heading button { display: none; } }
 .session-event.selected { outline: 2px solid var(--teal); outline-offset: 1px; }
+
+/* Teacher-specific exam roles: status colors are deliberately untouched. */
+.session-group-roles{display:flex;flex-direction:column;gap:4px;width:100%}
+.session-group-role{display:flex;align-items:center;justify-content:space-between;gap:6px;max-width:100%;padding:3px 5px;border:1px solid #cdd7e3;border-radius:4px;font-size:11px;line-height:1.35;color:#46576e;background:#f3f6fa}
+.session-group-role strong{font-weight:600;overflow-wrap:anywhere;min-width:0}
+.session-group-role small{font-size:10px;white-space:nowrap;color:inherit}
+.session-group-role.own{border-color:#85b7d4;background:#e4f2fb;color:#174e77}
+.session-group-role.own strong{font-weight:750}
+.session-group-role.partner{border-style:dashed;background:#f5f6f8;color:#5a6675}
+.session-group-role.unknown{border-style:dotted;color:#6b7280;background:#fff}
+.session-role-legend{display:inline-flex;align-items:center;gap:6px}
